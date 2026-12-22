@@ -1,0 +1,61 @@
+name: Deploy formulario site
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Extract and deploy in stages
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf /tmp/deploy-src
+          mkdir -p /tmp/deploy-src
+          unzip -q -o deploy-formulario.zip -d /tmp/deploy-src
+          SRC=/tmp/deploy-src
+          if [ ! -f "$SRC/index.html" ]; then
+            INNER=$(find "$SRC" -mindepth 2 -maxdepth 2 -name index.html -print -quit)
+            if [ -n "$INNER" ]; then SRC=$(dirname "$INNER"); fi
+          fi
+          test -f "$SRC/index.html"
+          echo "Source: $SRC"
+          find "$SRC" -maxdepth 2 -type f | sort | head -n 100
+          cp CNAME /tmp/CNAME.preserve
+          cp .nojekyll /tmp/.nojekyll.preserve
+          if [ -d "$SRC/_next/static" ]; then
+            mkdir -p _next/static
+            rsync -a "$SRC/_next/static/" _next/static/
+          fi
+          (cd "$SRC" && find . -name index.txt -print0) | while IFS= read -r -d '' f; do
+            mkdir -p "$(dirname "$f")"
+            cp "$SRC/$f" "$f"
+          done
+          git add -A -- _next/static index.txt
+          (cd "$SRC" && find . -name index.txt -print0) | while IFS= read -r -d '' f; do git add -A -- "${f#./}"; done
+          if ! git diff --cached --quiet; then
+            git commit -m "Deploy formulario site: assets _next/static and index.txt first"
+            git push origin HEAD:main
+          else
+            echo "No asset changes in first stage"
+          fi
+          rsync -a --delete --exclude='.git/' --exclude='/.github/' --exclude='/deploy-formulario.zip' --exclude='/CNAME' --exclude='/.nojekyll' "$SRC/" ./
+          cp /tmp/CNAME.preserve CNAME
+          cp /tmp/.nojekyll.preserve .nojekyll
+          git add -A -- . ':!deploy-formulario.zip' ':!.github/workflows/deploy-formulario.yml'
+          if ! git diff --cached --quiet; then
+            git commit -m "Deploy formulario site: HTML and prune stale files"
+            git push origin HEAD:main
+          else
+            echo "No HTML changes in second stage"
+          fi
+          git rm -q deploy-formulario.zip .github/workflows/deploy-formulario.yml
+          git commit -m "Deploy formulario site: remove temporary zip and workflow"
+          git push origin HEAD:main
