@@ -1,0 +1,61 @@
+name: Deploy nacional site
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Extract zip and publish in safe order
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          test -f deploy-nacional.zip
+          rm -rf /tmp/site
+          mkdir -p /tmp/site
+          unzip -q deploy-nacional.zip -d /tmp/site
+          if [ -d /tmp/site/out ]; then SRC=/tmp/site/out; else SRC=/tmp/site; fi
+          echo "Source: $SRC"
+          find "$SRC" -maxdepth 2 -type f | head -n 100
+          test -f "$SRC/index.html"
+          test -f "$SRC/index.txt"
+          test -f "$SRC/sobre/index.html"
+          cp CNAME /tmp/CNAME.preserve
+          touch /tmp/.nojekyll.preserve
+          if [ -d "$SRC/_next" ]; then
+            rm -rf _next
+            cp -R "$SRC/_next" _next
+          fi
+          cp "$SRC/index.txt" index.txt
+          for f in icon.svg robots.txt sitemap.xml; do
+            if [ -f "$SRC/$f" ]; then cp "$SRC/$f" "$f"; fi
+          done
+          git add -A -- _next index.txt icon.svg robots.txt sitemap.xml
+          if ! git diff --cached --quiet; then
+            git commit -m "Deploy nacional site: assets and index.txt first"
+            git push origin HEAD:main
+          else
+            echo "No asset changes in stage 1"
+          fi
+          rsync -a --delete --exclude='.git/' --exclude='CNAME' --exclude='.nojekyll' --exclude='deploy-nacional.zip' --exclude='.github/' "$SRC"/ ./
+          cp /tmp/CNAME.preserve CNAME
+          cp /tmp/.nojekyll.preserve .nojekyll
+          rm -f deploy-nacional.zip
+          rm -f .github/workflows/deploy-nacional.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git add -A
+          git status --short
+          if ! git diff --cached --quiet; then
+            git commit -m "Deploy nacional site: HTML, prune stale, remove zip and workflow"
+            git push origin HEAD:main
+          else
+            echo "No changes in stage 2"
+          fi
