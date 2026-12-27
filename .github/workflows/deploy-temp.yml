@@ -1,0 +1,40 @@
+name: deploy-temp
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  deploy:
+    if: contains(github.event.head_commit.message, 'deploy-temp')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extrair zip preservando CNAME e .nojekyll
+        run: |
+          set -e
+          cp CNAME /tmp/CNAME.bak
+          cp .nojekyll /tmp/nojekyll.bak
+          mkdir -p /tmp/extract
+          unzip -q deploy-passos.zip -d /tmp/extract
+          ROOT=/tmp/extract
+          COUNT=$(ls -A /tmp/extract | wc -l)
+          if [ "$COUNT" = "1" ]; then
+            ONLY=$(ls -A /tmp/extract)
+            if [ -d "/tmp/extract/$ONLY" ]; then ROOT="/tmp/extract/$ONLY"; fi
+          fi
+          test -f "$ROOT/produto/index.html"
+          test $(find "$ROOT" -name 'passo-*.webp' | wc -l) -ge 5
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' ! -name '.github' ! -name 'deploy-passos.zip' -exec rm -rf {} +
+          cp -a "$ROOT"/. .
+          cp /tmp/CNAME.bak CNAME
+          cp /tmp/nojekyll.bak .nojekyll
+          rm -f deploy-passos.zip
+          rm -rf .github/workflows/deploy-temp.yml
+          rmdir .github/workflows 2>/dev/null || true
+          rmdir .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "deploy: imagens 3D dos passos em Como funciona (/produto/)"
+          git push
