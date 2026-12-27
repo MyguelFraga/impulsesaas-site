@@ -1,0 +1,64 @@
+name: Deploy estrutura temporario
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/deploy-estrutura.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-estrutura
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extrair zip e publicar em duas etapas
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f deploy-estrutura.zip
+          mkdir -p /tmp/site /tmp/preserve
+          unzip -o deploy-estrutura.zip -d /tmp/site
+          test -f /tmp/site/index.html
+          test -f /tmp/site/solucoes/index.html
+          test -f /tmp/site/blog/index.html
+          test -f /tmp/site/blog/3-vazamentos/index.html
+          test -f /tmp/site/privacidade/index.html
+          test -f /tmp/site/CNAME
+          test -f /tmp/site/.nojekyll
+          cp CNAME /tmp/preserve/CNAME
+          cp .nojekyll /tmp/preserve/.nojekyll
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rsync -a --exclude='*.html' /tmp/site/ ./
+          cp /tmp/preserve/CNAME CNAME
+          cp /tmp/preserve/.nojekyll .nojekyll
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Deploy estrutura: assets e index.txt"
+            git push origin HEAD:main
+          fi
+          rsync -a --delete --exclude='.git/' --exclude='.github/' --exclude='deploy-estrutura.zip' /tmp/site/ ./
+          cp /tmp/preserve/CNAME CNAME
+          cp /tmp/preserve/.nojekyll .nojekyll
+          rm -f deploy-estrutura.zip
+          rm -f .github/workflows/deploy-estrutura.yml
+          rmdir .github/workflows 2>/dev/null || true
+          rmdir .github 2>/dev/null || true
+          test -f solucoes/index.html
+          test -f blog/3-vazamentos/index.html
+          test -f privacidade/index.html
+          test -f CNAME
+          test -f .nojekyll
+          git add -A
+          git commit -m "Deploy estrutura: HTML e limpeza temporaria"
+          git push origin HEAD:main
