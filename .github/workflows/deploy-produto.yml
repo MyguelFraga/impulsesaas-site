@@ -1,0 +1,61 @@
+name: Deploy produto temporario
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/deploy-produto.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-produto
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extrair zip e publicar em duas etapas
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f deploy-produto.zip
+          mkdir -p /tmp/site /tmp/preserve
+          unzip -o deploy-produto.zip -d /tmp/site
+          test -f /tmp/site/index.html
+          test -f /tmp/site/produto/index.html
+          test -f /tmp/site/CNAME
+          test -f /tmp/site/.nojekyll
+          cp CNAME /tmp/preserve/CNAME
+          cp .nojekyll /tmp/preserve/.nojekyll
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Etapa 1: assets e index.txt (tudo que nao e HTML), sem podar ainda
+          rsync -a --exclude='*.html' /tmp/site/ ./
+          cp /tmp/preserve/CNAME CNAME
+          cp /tmp/preserve/.nojekyll .nojekyll
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Deploy produto: assets e index.txt"
+            git push origin HEAD:main
+          fi
+          # Etapa 2: HTML, poda de arquivos obsoletos e limpeza temporaria
+          rsync -a --delete --exclude='.git/' --exclude='.github/' --exclude='deploy-produto.zip' /tmp/site/ ./
+          cp /tmp/preserve/CNAME CNAME
+          cp /tmp/preserve/.nojekyll .nojekyll
+          rm -f deploy-produto.zip
+          rm -f .github/workflows/deploy-produto.yml
+          rmdir .github/workflows 2>/dev/null || true
+          rmdir .github 2>/dev/null || true
+          test -f produto/index.html
+          test -f CNAME
+          test -f .nojekyll
+          git add -A
+          git commit -m "Deploy produto: HTML e limpeza temporaria"
+          git push origin HEAD:main
