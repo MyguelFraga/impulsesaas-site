@@ -1,0 +1,48 @@
+name: Deploy sem preco
+on:
+  push:
+    paths:
+      - ".github/workflows/deploy-sem-preco.yml"
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extrair pacote e atualizar o site
+        run: |
+          set -euo pipefail
+          test -f deploy-sem-preco.zip
+          mkdir -p /tmp/site
+          unzip -q deploy-sem-preco.zip -d /tmp/site
+          for p in index.html produto/index.html sobre/index.html CNAME .nojekyll; do
+            test -f "/tmp/site/$p"
+          done
+          cp CNAME /tmp/CNAME.preserve
+          cp .nojekyll /tmp/.nojekyll.preserve
+          rsync -a --exclude='*.html' /tmp/site/ ./
+          cp /tmp/CNAME.preserve CNAME
+          cp /tmp/.nojekyll.preserve .nojekyll
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Sem mudancas na etapa de assets."
+          else
+            git commit -m "deploy: atualizar assets sem preco"
+            git push
+          fi
+          rsync -a --delete --exclude='.git/' --exclude='.github/' --exclude='deploy-sem-preco.zip' /tmp/site/ ./
+          cp /tmp/CNAME.preserve CNAME
+          cp /tmp/.nojekyll.preserve .nojekyll
+          rm -f deploy-sem-preco.zip .github/workflows/deploy-sem-preco.yml
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Sem mudancas na etapa final."
+          else
+            git commit -m "deploy: publicar site sem preco"
+            git push
+          fi
