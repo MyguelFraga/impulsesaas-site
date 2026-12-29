@@ -1,0 +1,25 @@
+name: deploy-temp
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip e publicar
+        run: |
+          if [ ! -f deploy-blog-2026-12-29.zip ]; then echo "zip ausente, nada a fazer"; exit 0; fi
+          mkdir -p /tmp/site
+          unzip -q deploy-blog-2026-12-29.zip -d /tmp/site
+          test -f /tmp/site/CNAME
+          test -f /tmp/site/.nojekyll
+          test -f /tmp/site/blog/avaliacao-no-google/index.html
+          rsync -a --delete --exclude=.git --exclude=.github /tmp/site/ ./
+          rm -f deploy-blog-2026-12-29.zip .github/workflows/deploy-temp.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "deploy: post avaliacao no google 2026-12-29"
+          git push
