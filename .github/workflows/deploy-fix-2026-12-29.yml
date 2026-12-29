@@ -1,0 +1,78 @@
+name: Temporary deploy fix 2026-12-29
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  workflows: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Unzip assets first, then HTML, preserving CNAME and .nojekyll
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p /tmp/preserve
+          for f in CNAME .nojekyll; do
+            if [ -f "$f" ]; then cp -a "$f" "/tmp/preserve/$f"; fi
+          done
+          restore_preserved() {
+            for f in CNAME .nojekyll; do
+              if [ -f "/tmp/preserve/$f" ]; then cp -a "/tmp/preserve/$f" "$f"; fi
+            done
+          }
+          cat > /tmp/extract.py <<'PY'
+          import pathlib, shutil, sys, zipfile
+          mode = sys.argv[1]
+          archive = zipfile.ZipFile('deploy-fix-2026-12-29.zip')
+          names = [n for n in archive.namelist() if n and not n.endswith('/') and not n.startswith('__MACOSX/')]
+          prefix = ''
+          if 'index.html' not in names:
+              candidates = [n.split('/')[0] + '/' for n in names if n.endswith('/index.html') and n.count('/') == 1]
+              if candidates:
+                  prefix = candidates[0]
+          count = 0
+          for name in names:
+              rel = name[len(prefix):] if prefix and name.startswith(prefix) else name
+              if not rel or rel.startswith('../') or '/..' in rel:
+                  continue
+              if rel in ('CNAME', '.nojekyll') or rel.startswith('.github/'):
+                  continue
+              is_page = rel.lower().endswith(('.html', '.htm', '.txt'))
+              if mode == 'assets' and is_page:
+                  continue
+              if mode == 'html' and not is_page:
+                  continue
+              dest = pathlib.Path(rel)
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              with archive.open(name) as src, open(dest, 'wb') as out:
+                  shutil.copyfileobj(src, out)
+              count += 1
+          print(mode, count, 'prefix=', prefix)
+          if count == 0:
+              raise SystemExit('No files extracted for ' + mode)
+          PY
+          commit_push() {
+            git add -A
+            if git diff --cached --quiet; then
+              echo "No changes to commit: $1"
+            else
+              git commit -m "$1"
+              git push origin HEAD:main
+            fi
+          }
+          python3 /tmp/extract.py assets
+          restore_preserved
+          commit_push "Deploy fix assets (2026-12-29)"
+          python3 /tmp/extract.py html
+          rm -f deploy-fix-2026-12-29.zip .github/workflows/deploy-fix-2026-12-29.yml
+          restore_preserved
+          test -f index.html
+          test -f CNAME
+          test -f .nojekyll
+          commit_push "Deploy fix HTML and remove temporary deploy files (2026-12-29)"
